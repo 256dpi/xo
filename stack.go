@@ -69,27 +69,33 @@ func PanicIf(err error) {
 func Recover(fn func(error)) {
 	val := recover()
 	if val != nil {
-		var err error
-		switch val := val.(type) {
-		case error:
-			err = WF(val, "PANIC")
-		case string:
-			err = F("PANIC: %s", val)
-		default:
-			err = F("PANIC: %v", val)
-		}
-
-		// drop "xo.Recover" and "runtime.gopanic" frames
-		err = Drop(err, 2)
-
-		// drop "xo.Panic" frame
-		if err.(*Err).Caller.Short == "xo.Panic" {
-			err = Drop(err, 1)
-		}
-
-		// yield
-		fn(err)
+		fn(recovered(val))
 	}
+}
+
+// recovered converts the value of a recovered panic to an error. It must be
+// called by the deferred function itself, whose frame it drops.
+func recovered(val interface{}) error {
+	// convert value
+	var err error
+	switch val := val.(type) {
+	case error:
+		err = WF(val, "PANIC")
+	case string:
+		err = F("PANIC: %s", val)
+	default:
+		err = F("PANIC: %v", val)
+	}
+
+	// drop "xo.recovered", deferred function and "runtime.gopanic" frames
+	err = Drop(err, 3)
+
+	// drop "xo.Panic" frame
+	if err.(*Err).Caller.Short == "xo.Panic" {
+		err = Drop(err, 1)
+	}
+
+	return err
 }
 
 // Catch will call fn and recover any panic and return an error.

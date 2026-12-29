@@ -37,7 +37,9 @@ type Config struct {
 }
 
 // Auto will automatically install logging, reporting and tracing components.
-// The returned function should be deferred to catch panics and ensure flushing.
+// The returned function should be deferred to ensure flushing. It also reports
+// a panic on its way out and lets it continue afterwards. For that, it must be
+// deferred directly, as in "defer xo.Auto(config)()".
 func Auto(config Config) func() {
 	// check if development
 	if Devel {
@@ -92,13 +94,22 @@ func Auto(config Config) func() {
 	}
 
 	return func() {
-		// recover panics
-		Recover(Capture)
+		// report panics, not using Recover as the built-in function only works if
+		// called by the deferred function itself
+		val := recover()
+		if val != nil {
+			Capture(recovered(val))
+		}
 
 		// flush sentry
 		sentry.Flush(time.Second)
 
 		// revert tracing (also flushes batched spans)
 		revertTracing()
+
+		// continue panic, as the process would otherwise exit successfully
+		if val != nil {
+			panic(val)
+		}
 	}
 }
